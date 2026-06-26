@@ -8,12 +8,26 @@ package nats
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+
 	"github.com/cloudevents/sdk-go/v2/binding"
 	"github.com/cloudevents/sdk-go/v2/protocol"
 
 	"github.com/nats-io/nats.go"
 )
+
+type ctxKey string
+
+const (
+	ctxKeySubject ctxKey = "subject"
+)
+
+// WithSendSubject returns a new context with the subject set to the provided value. This subject
+// will be used when sending messages and overrides the default configured when creating a Sender.
+func WithSendSubject(ctx context.Context, subject string) context.Context {
+	return context.WithValue(ctx, ctxKeySubject, subject)
+}
 
 type Sender struct {
 	Conn    *nats.Conn
@@ -57,6 +71,11 @@ func NewSenderFromConn(conn *nats.Conn, subject string, opts ...SenderOption) (*
 }
 
 func (s *Sender) Send(ctx context.Context, in binding.Message, transformers ...binding.Transformer) (err error) {
+	subject := s.getSendSubject(ctx)
+	if subject == "" {
+		return errors.New("cannot send without NATS subject defined")
+	}
+
 	defer func() {
 		if err2 := in.Finish(err); err2 != nil {
 			if err == nil {
@@ -91,6 +110,14 @@ func (s *Sender) applyOptions(opts ...SenderOption) error {
 		}
 	}
 	return nil
+}
+
+func (s *Sender) getSendSubject(ctx context.Context) string {
+	subject, ok := ctx.Value(ctxKeySubject).(string)
+	if ok {
+		return subject
+	}
+	return s.Subject
 }
 
 var _ protocol.Sender = (*Sender)(nil)
